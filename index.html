@@ -40,7 +40,9 @@ h1 i{color:var(--rose)}
 .ref .tag{position:absolute;left:8px;top:8px;color:#fff;font:400 16px "Young Serif",Georgia,serif;z-index:2;text-shadow:0 1px 6px rgba(0,0,0,.6)}
 .stage{--ar:4/3;width:100%;max-width:calc(58vh * (var(--ar)));aspect-ratio:var(--ar);justify-self:center}
 .stage video,.stage canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-.stage video{transform:scaleX(-1)}
+.stage video{transform:scaleX(-1)}.stage video.rear{transform:none}
+.tbtns{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+#flashBtn[aria-pressed=true]{background:var(--blush);color:var(--k)}
 .empty{position:absolute;inset:0;display:grid;place-items:center;color:#a07b86;font:400 26px "Young Serif",Georgia,serif;text-align:center;padding:12px}
 .lyric{position:absolute;left:6%;right:6%;top:7%;text-align:center;color:#fff;font:600 clamp(16px,3vw,24px)/1.25 "Gothic A1",system-ui,sans-serif;text-shadow:0 1px 2px rgba(0,0,0,.7),0 0 18px rgba(0,0,0,.45);pointer-events:none;z-index:3;text-wrap:balance}
 .livebadge{position:absolute;right:10px;bottom:10px;z-index:3;color:#fff;font:600 11px "Gothic A1";display:flex;align-items:center;gap:6px;background:rgba(0,0,0,.45);padding:3px 9px;border-radius:99px}
@@ -204,7 +206,7 @@ button{border-radius:14px}
 <div class="wrap">
 <div class="left">
   <div class="kiosk">
-    <div class="top"><b id="cutLbl">Cut 1 of 4</b><button class="pill" id="idolBtn">Add idol</button></div>
+    <div class="top"><b id="cutLbl">Cut 1 of 4</b><div class="tbtns"><button class="pill" id="flashBtn" aria-pressed="true">Flash on</button><button class="pill" id="flipBtn">Flip</button><button class="pill" id="idolBtn">Add idol</button></div></div>
     <div class="stage" id="stage">
       <video id="vid" playsinline muted autoplay class="hide"></video>
       <canvas id="shot" class="hide"></canvas>
@@ -648,17 +650,31 @@ function setCut(i,frames){
   {const ks=[...Array(NC()).keys()],nx=ks.find(k=>k>i&&!cuts[k])??ks.find(k=>!cuts[k]);if(nx!==undefined)cur=nx}
   render();if(innerWidth<=700&&[...Array(NC()).keys()].every(k=>cuts[k]))setTimeout(()=>openSheet(true),700);$('flash').classList.remove('go');void $('flash').offsetWidth;$('flash').classList.add('go');
 }
-const grab=()=>{const v=$('vid');return toCanvas(v,v.videoWidth,v.videoHeight,3000,true)};
+let facing='user',flashOn=true;try{flashOn=localStorage.getItem('pbFlash')!=='0'}catch(e){}
+const grab=()=>{const v=$('vid');return toCanvas(v,v.videoWidth,v.videoHeight,3000,facing=='user')};
+const track=()=>stream&&stream.getVideoTracks()[0];
+const hasTorch=()=>{try{const t=track();return !!(t&&t.getCapabilities&&t.getCapabilities().torch)}catch(e){return false}};
+async function torch(on){try{await track().applyConstraints({advanced:[{torch:on}]});return true}catch(e){return false}}
+function camUI(){const fb=$('flashBtn');fb.setAttribute('aria-pressed',flashOn);fb.textContent=flashOn?(stream&&facing=='environment'&&hasTorch()?'Flash on (LED)':'Flash on'):'Flash off';
+  $('vid').classList.toggle('rear',facing=='environment');$('camIn').setAttribute('capture',facing)}
 async function snap(){
   if(busy||rec)return;
   if(cuts[cur]&&stream){cuts[cur]=null;layerKey='';render();return}
   if(!stream){$('camIn').click();return}
   busy=true;const ct=$('count');ct.style.display='grid';
   for(let n=3;n>0;n--){ct.textContent=n;await sleep(900)}
-  ct.style.display='none';const bf=$('bigflash');bf.classList.add('on');await sleep(140);const fr=[grab()];await sleep(60);bf.classList.remove('on');
+  ct.style.display='none';let fr;
+  if(flashOn&&facing=='environment'&&hasTorch()&&await torch(true)){await sleep(450);fr=[grab()];await torch(false)}
+  else if(flashOn){const bf=$('bigflash');bf.classList.add('on');await sleep(140);fr=[grab()];await sleep(60);bf.classList.remove('on')}
+  else fr=[grab()];
   busy=false;setCut(cur,fr);
 }
-async function live(){try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:1280}},audio:false});$('vid').srcObject=stream;render()}catch(e){stream=null}}
+async function live(){try{if(stream)stream.getTracks().forEach(t=>t.stop());stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:facing,width:{ideal:1920}},audio:false});$('vid').srcObject=stream;camUI();render()}catch(e){stream=null;camUI()}}
+$('flashBtn').onclick=()=>{flashOn=!flashOn;try{localStorage.setItem('pbFlash',flashOn?'1':'0')}catch(e){}camUI();
+  if(flashOn&&stream&&facing=='user')$('note').textContent='Front camera: the screen lights up white as the flash. Flip to the back camera for the real LED flash.';
+  else if(flashOn&&stream&&facing=='environment'&&!hasTorch())$('note').textContent="This browser doesn't allow the LED flash, so the screen flash is used.";};
+$('flipBtn').onclick=async()=>{facing=facing=='user'?'environment':'user';camUI();if(stream)await live();
+  $('note').textContent=facing=='environment'?(stream?(hasTorch()?'Back camera with LED flash.':"Back camera. This browser doesn't allow the LED flash."):'Back camera.'):'Front camera.'};
 
 /* ---------- saving ---------- */
 const showOv=(src,vid)=>{$('ovImg').classList.toggle('hide',!!vid);$('ovVid').classList.toggle('hide',!vid);if(vid){$('ovVid').src=src;$('ovT').textContent='Tap ⋯ or share in the player to save the video'}else{$('ovImg').src=src;$('ovT').textContent='Press and hold, then "Save to Photos"'}$('ov').classList.add('on')};
